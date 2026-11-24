@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import {
 	CreateStreamCommand,
 	GetRecordsCommand,
@@ -9,12 +12,10 @@ import {
 	KinesisClient,
 	ListShardsCommand,
 	ListStreamsCommand,
-	PutRecordsCommand,
 } from "@aws-sdk/client-kinesis";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { openEventStore } from "../../server/event-store.ts";
 import { createHttpReceiver } from "../../server/http.ts";
-import { forwardToKinesis } from "../../server/kinesis.ts";
 import { batchMediaType, readBatchReceipts } from "../../src/batch.ts";
 import type { Envelope } from "../../src/records.ts";
 import { compileProfile } from "../../tools/profile.ts";
@@ -30,7 +31,8 @@ const { profile, sha256 } = compileProfile(
 	await readFile(new URL("../../examples/shop.toml", import.meta.url), "utf8"),
 	"toml",
 );
-const store = openEventStore("/tmp/intake.sqlite", profile);
+const database = "/tmp/intake.sqlite";
+const store = openEventStore(database, profile);
 const token = crypto.randomUUID();
 const receiver = createHttpReceiver(profile, sha256, store.accept, {
 	audience: "integration",
@@ -47,6 +49,39 @@ const receiver = createHttpReceiver(profile, sha256, store.accept, {
 	},
 });
 const server = createServer(receiver);
+
+/** Waits for the CLI to drain the receiver's configured outbox. */
+async function runWorker(stream: string) {
+	const entry = fileURLToPath(
+		new URL("../../tools/forward-kinesis.ts", import.meta.url),
+	);
+	const worker = spawn(process.execPath, [entry], {
+		env: {
+			...process.env,
+			LIATRIS_KINESIS_STREAM: stream,
+			LIATRIS_DB: database,
+		},
+		stdio: "inherit",
+	});
+	try {
+		for (let attempt = 0; store.pending(1).length > 0; attempt++) {
+			assert.equal(
+				worker.exitCode,
+				null,
+				"Kinesis worker exited before forwarding",
+			);
+			assert.ok(attempt < 100, "Kinesis worker did not drain the outbox");
+			await sleep(100);
+		}
+	} finally {
+		if (worker.exitCode === null && worker.signalCode === null) {
+			const stopped = once(worker, "exit");
+			worker.kill();
+			await stopped;
+		}
+	}
+}
+
 try {
 	for (let attempt = 0; ; attempt++) {
 		try {
@@ -97,11 +132,7 @@ try {
 		readBatchReceipts(await receipt.json(), events),
 		events.map(({ event_id }) => ({ event_id, status: "accepted" })),
 	);
-	const result = await forwardToKinesis(store, stream, (input) =>
-		client.send(new PutRecordsCommand(input)),
-	);
-	assert.deepEqual(result, { sent: 2, failed: 0 });
-	assert.deepEqual(store.pending(1), []);
+	await runWorker(stream);
 
 	const { Shards } = await client.send(
 		new ListShardsCommand({ StreamName: stream }),

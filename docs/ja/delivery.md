@@ -38,14 +38,14 @@
 
 ## 接続例としての Amazon Kinesis Data Streams
 
-一つの SQLite の送信待ちテーブルとストリームに対して、一つの転送ワーカーを動かします。`LIATRIS_KINESIS_STREAM`、`AWS_REGION` と、サーバー側の AWS 認証情報プロバイダーを設定します。ワーカーは `LIATRIS_DB` を使い、テナントとアプリケーションを選ぶ TOML プロファイルは `LIATRIS_PROFILE` で指定できます。ローカル検証で HTTP の Kinesis エンドポイントを指定した場合は HTTP/1.1 を使います。 キューが空のときは250 msおきに確認し、転送先の障害時は指数バックオフを使います。
+一つの SQLite の送信待ちテーブルとストリームに対して、一つの転送ワーカーを動かします。`LIATRIS_KINESIS_STREAM`、`AWS_REGION` と、サーバー側の AWS 認証情報プロバイダーを設定します。受信側が初期化した既存の SQLite 送信待ちデータベースを `LIATRIS_DB` に指定します。先に受信側を起動してスキーマを作成してください。サンプルと異なるテナントやアプリケーションを使う場合は、受信側の TOML プロファイルを `LIATRIS_PROFILE` に指定します。ローカル検証で HTTP の Kinesis エンドポイントを指定した場合は HTTP/1.1 を使います。 キューが空のときは250 msおきに確認し、転送先の障害時は指数バックオフを使います。
 
 ```sh
-npm run forward:kinesis
-npm run test:kinesis
+LIATRIS_DB=path/to/events.sqlite LIATRIS_PROFILE=path/to/profile.toml mise exec -- npm run forward:kinesis
+mise exec -- npm run test:kinesis
 ```
 
-Compose のテストは、リファレンス HTTP 受信側へ単件とバッチで送信します。同じイベント ID を両方のリクエストで送り、Moto から読み戻した2件のエンベロープを照合します。バッチの一部だけが成功する場合は単体テストで検証します。IAM ロールは対象ストリームへの書き込みに限定し、本番の IAM ポリシーとサービスの制限は AWS 上で検証します。[Kinesis の IAM 文書](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
+Compose のテストは、リファレンス HTTP 受信側へ単件とバッチで送信します。同じイベント ID を両方のリクエストで送り、受信側のデータベースを明示してワーカーを実行し、Moto から読み戻した2件のエンベロープを照合します。バッチの一部だけが成功する場合は単体テストで検証します。IAM ロールは対象ストリームへの書き込みに限定し、本番の IAM ポリシーとサービスの制限は AWS 上で検証します。[Kinesis の IAM 文書](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
 
 ## 検証
 

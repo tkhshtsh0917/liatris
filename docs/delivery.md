@@ -38,14 +38,14 @@ A process can stop after the destination accepts a record and before the outbox 
 
 ## Reference adapter for Amazon Kinesis Data Streams
 
-Run one forwarding worker per SQLite outbox and stream. Provide `LIATRIS_KINESIS_STREAM`, `AWS_REGION` and a server-side AWS credential provider. The worker uses `LIATRIS_DB` and accepts `LIATRIS_PROFILE` as the path to a TOML profile for selecting the tenant and application. It uses HTTP/1.1 when a plain HTTP Kinesis endpoint override is configured for local tests. The worker checks an empty outbox every 250 ms and applies exponential backoff after a forwarding error.
+Run one forwarding worker per SQLite outbox and stream. Provide `LIATRIS_KINESIS_STREAM`, `AWS_REGION` and a server-side AWS credential provider. Set `LIATRIS_DB` to the receiver's existing SQLite outbox. Start intake first so it creates the outbox schema. Set `LIATRIS_PROFILE` to the receiver's TOML profile if its tenant or application differs from the sample profile. It uses HTTP/1.1 when a plain HTTP Kinesis endpoint override is configured for local tests. The worker checks an empty outbox every 250 ms and applies exponential backoff after a forwarding error.
 
 ```sh
-npm run forward:kinesis
-npm run test:kinesis
+LIATRIS_DB=path/to/events.sqlite LIATRIS_PROFILE=path/to/profile.toml mise exec -- npm run forward:kinesis
+mise exec -- npm run test:kinesis
 ```
 
-The Compose test submits a single event and a batch through the reference HTTP receiver, repeats one ID across the two requests, and checks both envelopes after reading them from Moto. The unit test verifies partial batch responses. Scope the AWS role to writing the selected stream, and validate the production IAM policy and service limits against AWS. [Kinesis IAM documentation](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
+The Compose test submits a single event and a batch through the reference HTTP receiver, repeats one ID across the two requests, and runs the worker against the explicit receiver database, and checks both envelopes after reading them from Moto. The unit test verifies partial batch responses. Scope the AWS role to writing the selected stream, and validate the production IAM policy and service limits against AWS. [Kinesis IAM documentation](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
 
 ## Verification
 

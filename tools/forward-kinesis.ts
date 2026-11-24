@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { KinesisClient, PutRecordsCommand } from "@aws-sdk/client-kinesis";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
@@ -10,14 +11,38 @@ const stream = process.env.LIATRIS_KINESIS_STREAM;
 if (!stream)
 	throw new Error("configure LIATRIS_KINESIS_STREAM for the forwarding worker");
 
+const database = process.env.LIATRIS_DB;
+if (!database?.trim())
+	throw new Error(
+		"configure LIATRIS_DB with the receiver's existing SQLite outbox",
+	);
+
+/** Checks the receiver's schema in read-only mode before opening a forwarding store. */
+function requireOutbox(path: string) {
+	try {
+		const db = new DatabaseSync(path, { readOnly: true });
+		try {
+			db.prepare(`
+				SELECT tenant, application, event_id, envelope, received_at, forwarded_at
+				FROM events LIMIT 0
+			`).get();
+		} finally {
+			db.close();
+		}
+	} catch (cause) {
+		throw new Error(
+			"LIATRIS_DB must point to an existing Liatris SQLite outbox",
+			{ cause },
+		);
+	}
+}
+requireOutbox(database);
+
 const profileFile =
 	process.env.LIATRIS_PROFILE ??
 	new URL("../examples/shop.toml", import.meta.url);
 const { profile } = compileProfile(await readFile(profileFile, "utf8"), "toml");
-const store = openEventStore(
-	process.env.LIATRIS_DB ?? "liatris-demo.sqlite",
-	profile,
-);
+const store = openEventStore(database, profile);
 const endpoint = process.env.AWS_ENDPOINT_URL_KINESIS;
 const client = new KinesisClient({
 	maxAttempts: 1,
