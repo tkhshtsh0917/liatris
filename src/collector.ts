@@ -264,33 +264,44 @@ export function createCollector({
 		anchor: Promise<Activity | undefined>,
 	) {
 		async function dispatch(
-			record: (activity: Activity, at: number) => Promise<Status> | Status,
+			prepare: (at: number) => (activity: Activity) => Promise<Status> | Status,
 		): Promise<Status | "no-session"> {
+			if (signal.aborted) return "no-consent";
 			const at = Date.now();
+			let record: ReturnType<typeof prepare>;
+			try {
+				record = prepare(at);
+			} catch (error) {
+				// The observation may still be ineligible when session setup finishes.
+				record = () => {
+					throw error;
+				};
+			}
 			const activity = await anchor;
 			if (signal.aborted) return "no-consent";
 			if (!activity) return "no-session";
-			return record(activity, at);
+			return record(activity);
 		}
 
 		return {
 			signal,
 			trackQuery(value: QueryInput) {
-				return dispatch((anchor, now) => {
-					if (!profile.allowQueryText) return "query-text-disabled";
+				return dispatch((now) => {
+					if (!profile.allowQueryText) return () => "query-text-disabled";
 					const payload = readQuery(profile, value);
-					return capture(
-						signal,
-						"query",
-						{ payload, metadata: {} },
-						{ anchor, now },
-					);
+					return (anchor) =>
+						capture(
+							signal,
+							"query",
+							{ payload, metadata: {} },
+							{ anchor, now },
+						);
 				});
 			},
 			trackEvent(name: string, value: EventInput = {}) {
-				return dispatch((anchor, now) => {
+				return dispatch((now) => {
 					const data = readEvent(profile, name, value);
-					return capture(signal, "event", data, { anchor, now });
+					return (anchor) => capture(signal, "event", data, { anchor, now });
 				});
 			},
 			async sessionElapsedMs(at = Date.now()) {

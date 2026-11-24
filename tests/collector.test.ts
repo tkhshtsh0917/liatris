@@ -315,3 +315,35 @@ test("binds checkpoints to the originating session without extending it", async 
 	assert.equal(await original.trackEvent("add_cart"), "no-consent");
 	assert.equal(await original.sessionElapsedMs(), undefined);
 });
+
+test("observations copy event and query inputs before awaiting session assignment", async () => {
+	const sent: Envelope[] = [];
+	const { collector } = fixture(async (record) => {
+		sent.push(record);
+	});
+	await collector.setConsent(true);
+
+	const { delivery, observation } = collector.trackEventWithObservation(
+		"search_submitted",
+		{ query_id: query.query_id },
+	);
+	assert.ok(observation);
+	const eventInput = structuredClone(click);
+	const queryInput = { ...query };
+	const observedEvent = observation.trackEvent("click", eventInput);
+	const observedQuery = observation.trackQuery(queryInput);
+
+	eventInput.event_attributes.position.ordinal = 9;
+	eventInput.event_attributes.object.object_id = "another-product";
+	eventInput.metadata.result_set = "another-display";
+	queryInput.user_query = "another query";
+	await Promise.all([delivery, observedEvent, observedQuery]);
+
+	const event = sent.find(({ payload }) => payload.action_name === "click");
+	assert.deepEqual(event?.payload.event_attributes, click.event_attributes);
+	assert.deepEqual(event?.metadata, click.metadata);
+	assert.equal(
+		sent.find(({ kind }) => kind === "query")?.payload.user_query,
+		query.user_query,
+	);
+});
