@@ -18,15 +18,22 @@ Follow the [Liatris Demo](https://github.com/tkhshtsh0917/liatris-demo) README t
 
 ## 2. Install the browser SDK and compile a profile
 
-For a released SDK, read the guide at the matching source tag. Download `liatris-browser.tar.gz` and `SHA256SUMS` from the same release and run the following command in the download directory. [GitHub Releases](https://github.com/tkhshtsh0917/liatris/releases)
+Clone the [Liatris source repository](https://github.com/tkhshtsh0917/liatris) and open its root directory. If you use a released SDK, check out the matching tag and follow its integration guide. Install [mise](https://mise.jdx.dev/) and run these commands from the source root.
+
+```sh
+mise install
+mise exec -- npm ci
+```
+
+For a released SDK, download `liatris-browser.tar.gz` and `SHA256SUMS` from that release and run the following command in the download directory. [GitHub Releases](https://github.com/tkhshtsh0917/liatris/releases)
 
 ```sh
 shasum -a 256 -c SHA256SUMS && tar -xzf liatris-browser.tar.gz
 ```
 
-To try the SDK from a development checkout, install the dependencies as in step 1 and run `mise exec -- npm run sdk:build`. The extracted files are then available in `dist/sdk/liatris-browser/`.
+To build the SDK locally, run `mise exec -- npm run sdk:build` from the source root. The extracted files are then available in `dist/sdk/liatris-browser/`.
 
-In the source checkout used for your SDK, install the dependencies as in step 1 and copy the standalone example profile and set your `tenant`, `application`, and collection `endpoint`. This profile declares search submissions, result displays, impressions, and clicks with search text disabled. It uses the UBI compatibility mode for the standard click event. [Schema modes](design.md#ubi-and-sessions)
+From the source root, copy the standalone example profile and set your `tenant`, `application`, and collection `endpoint`. This profile declares search submissions, result displays, impressions, and clicks with search text disabled. It uses the UBI compatibility mode for the standard click event. [Schema modes](design.md#ubi-and-sessions)
 
 ```sh
 cp examples/browser/profile.toml my-service.toml

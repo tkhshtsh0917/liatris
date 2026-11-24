@@ -18,15 +18,22 @@
 
 ## 2. ブラウザ SDK を配置し、プロファイルをコンパイルする
 
-公開済みの SDK を使う場合は、対応するソースタグの導入ガイドを参照します。同じリリースから `liatris-browser.tar.gz` と `SHA256SUMS` をダウンロードし、ダウンロード先で次のコマンドを実行します。[GitHub Releases](https://github.com/tkhshtsh0917/liatris/releases)
+[Liatris 本体のリポジトリ](https://github.com/tkhshtsh0917/liatris)をクローンし、ルートディレクトリを開きます。公開済みの SDK を使う場合は、対応するタグをチェックアウトし、そのタグの導入ガイドに従います。[mise](https://mise.jdx.dev/) をインストールし、本体のルートで次のコマンドを実行します。
+
+```sh
+mise install
+mise exec -- npm ci
+```
+
+公開済みの SDK を使う場合は、そのリリースから `liatris-browser.tar.gz` と `SHA256SUMS` をダウンロードし、ダウンロード先で次のコマンドを実行します。[GitHub Releases](https://github.com/tkhshtsh0917/liatris/releases)
 
 ```sh
 shasum -a 256 -c SHA256SUMS && tar -xzf liatris-browser.tar.gz
 ```
 
-開発用のチェックアウトで SDK を試す場合は、手順1と同じ方法で依存関係をインストールして `mise exec -- npm run sdk:build` を実行します。展開済みのファイルは `dist/sdk/liatris-browser/` に生成されます。
+SDK を手元でビルドする場合は、本体のルートで `mise exec -- npm run sdk:build` を実行します。展開済みのファイルは `dist/sdk/liatris-browser/` に生成されます。
 
-SDK と同じソースをチェックアウトし、手順1と同じ方法で依存関係をインストールしてから、独立サンプルのプロファイルをコピーし、`tenant`、`application`、収集先の `endpoint` を設定します。このプロファイルは検索開始、結果表示、露出、クリックを宣言し、検索語の収集を無効にします。標準のクリックイベントには UBI の互換モードを使います。[スキーマモード](design.md#ubi-とセッション)
+本体のルートで、独立サンプルのプロファイルをコピーし、`tenant`、`application`、収集先の `endpoint` を設定します。このプロファイルは検索開始、結果表示、露出、クリックを宣言し、検索語の収集を無効にします。標準のクリックイベントには UBI の互換モードを使います。[スキーマモード](design.md#ubi-とセッション)
 
 ```sh
 cp examples/browser/profile.toml my-service.toml
