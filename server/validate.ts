@@ -35,6 +35,7 @@ function checkEvent(
 		throw new TypeError("invalid event session or name");
 	}
 
+	requireKeys(rest, ["query_id", "event_attributes"]);
 	readEvent(profile, action_name, { ...rest, metadata });
 }
 

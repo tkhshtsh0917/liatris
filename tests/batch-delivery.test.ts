@@ -106,6 +106,8 @@ test("cancels an oversized receipt without reading the rest of its stream", asyn
 test("reports acceptance, rejection and transient failure independently after the sink settles", async (t) => {
 	const good = event();
 	const invalid = { ...event(), profile_hash: "invalid" };
+	const misplacedMetadata = event();
+	misplacedMetadata.payload.metadata = { sample: "undeclared" };
 	const failed = event();
 	const seen: string[] = [];
 	const receiver = createServer();
@@ -136,6 +138,13 @@ test("reports acceptance, rejection and transient failure independently after th
 			body: JSON.stringify(records),
 		});
 
+	const single = await fetch(origin, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(misplacedMetadata),
+	});
+	assert.equal(single.status, 400);
+
 	for (const entries of [
 		[],
 		[good, good],
@@ -152,13 +161,20 @@ test("reports acceptance, rejection and transient failure independently after th
 	assert.equal((await post([tooLarge])).status, 413);
 	assert.deepEqual(seen, []);
 
-	const response = await post([good, invalid, failed, oversized]);
+	const response = await post([
+		good,
+		invalid,
+		failed,
+		oversized,
+		misplacedMetadata,
+	]);
 	assert.equal(response.status, 200);
 	assert.deepEqual(await response.json(), [
 		{ event_id: good.event_id, status: "accepted" },
 		{ event_id: invalid.event_id, status: "rejected" },
 		{ event_id: failed.event_id, status: "retry" },
 		{ event_id: oversized.event_id, status: "rejected" },
+		{ event_id: misplacedMetadata.event_id, status: "rejected" },
 	]);
 	assert.deepEqual(seen, [good.event_id]);
 });
