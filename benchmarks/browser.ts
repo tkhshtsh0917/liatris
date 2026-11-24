@@ -13,7 +13,8 @@ export async function benchmarkBrowser({
 	const origin = "https://liatris-benchmark.test";
 	const { profile, sha256 } = compiled;
 	const compare = wasmDelayMs !== undefined;
-	const root = referenceSdk ?? new URL("../dist/demo/src/", import.meta.url);
+	const root =
+		referenceSdk ?? new URL("../dist/browser-fixture/src/", import.meta.url);
 	const wasm =
 		referenceSdk && (await readFile(new URL("session.wasm", referenceSdk)));
 	const allScenarios = [

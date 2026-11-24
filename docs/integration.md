@@ -4,27 +4,17 @@
 
 This guide starts with three events for one search surface. Record the submitted search, the list that actually rendered, and a result click. The application supplies its search context and consent. Liatris validates its events, assigns the session, and manages delivery.
 
-## 1. Verify the sample end to end
+## 1. Verify the storefront example
 
-Run these commands from the Liatris checkout.
-
-```sh
-mise install
-mise exec -- npm ci
-mise exec -- npm run demo
-```
-
-Open [the demo](http://127.0.0.1:4173/), enable collection, search for **garden tools**, then click **Garden spade**. In the browser's Network panel, open requests to `/api/ubi` and inspect the records in the JSON array. The terminal shows accepted event names. The local demo serves both the page and the receiver on that loopback origin.
+Follow the [Liatris Demo](https://github.com/tkhshtsh0917/liatris-demo) README to start the loopback storefront. Enable measurement, search for **ノート**, then click **方眼ノート**. In the browser's Network panel, open requests to `/api/ubi` and inspect the records in the JSON array.
 
 | Check | Expected result |
 | --- | --- |
 | Search submission | `search_submitted` has a `query_id` and no search text in its payload. |
 | Display | `results_shown` has the same `query_id`, plus `metadata.result_set`, `metadata.result_count: 2`, and `metadata.ranking_version`. |
-| Click | `click` has the same `query_id` and `metadata.result_set`. The displayed rank is `event_attributes.position.ordinal: 2` and the object ID is `event_attributes.object.object_id: "spade"`. |
-| Empty results | The **no results** search produces `results_shown` with `result_count: 0`. |
+| Click | `click` has the same `query_id` and `metadata.result_set`. The displayed rank is `event_attributes.position.ordinal: 2` and the object ID is `event_attributes.object.object_id: "grid-notebook"`. |
+| Empty results | The **月面基地** search produces `results_shown` with `result_count: 0`. |
 | Receipt | The reference receiver returns HTTP 200 with an `accepted` receipt for each saved `event_id`. |
-
-The demo also sends an optional UBI Query record with synthetic search text. The three-event integration below collects no search text.
 
 ## 2. Install the browser SDK and compile a profile
 
@@ -120,7 +110,7 @@ A consent change leaves the current search request available for rendering. Use 
 | When the response is ready to render | Call `request.render({ resultCount, rankingVersion }, draw)` with the count shown and version selected by your app. Synchronously render inside `draw(display)`. Keep `display` with the rendered cards for their click handlers. In asynchronous UI frameworks, connect measurement to the actual commit. The callback can receive `undefined` when measurement is inactive. |
 | When a visible result is clicked | Call `collector.trackEvent("click", ...)` with the display context and the card's ID and displayed rank. Use the card's own display context while its consent signal is active. |
 
-Handle errors from `request.submitted`, the optional promise returned by `request.render`, and the click's `trackEvent` promise. Keep search navigation and business actions responsive while collecting logs. The runnable demo shows the full call sites, including optional impressions and dwell time. [Demo source](../demo/browser.ts)
+Handle errors from `request.submitted`, the optional promise returned by `request.render`, and the click's `trackEvent` promise. Keep search navigation and business actions responsive while collecting logs. The storefront shows the call sites, including impressions. The event contracts describe dwell. [Storefront](https://github.com/tkhshtsh0917/liatris-demo) · [Duration and search metrics](event-contracts.md#duration-and-search-metrics)
 
 For the third call, `itemId` and `displayedRank` come from your result renderer. Use a stable, opaque item ID and a rank starting at 1. Keep the card's normal action outside the tracking check. Consent withdrawal aborts the old display signal for both clicks and impressions. A fresh consent grant applies to subsequent searches.
 

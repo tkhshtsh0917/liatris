@@ -20,7 +20,7 @@ An example commerce funnel is query → results → detail → add to cart → p
 
 ## Card impressions
 
-The browser helper measures geometric viewport intersection for cards registered by the host. Once at least 50% of the card's area is visible in the foreground tab, the demo records `result_impression` with its query ID, displayed result-set ID, and 1-based rank. Exactly one trigger per rank is eligible for each registered result set. A replaced or reordered result set needs its own observer. Unregister recycled elements and close the observer on navigation or consent revocation.
+The browser helper measures geometric viewport intersection for cards registered by the host. Once at least 50% of the card's area is visible in the foreground tab, the storefront example records `result_impression` with its query ID, displayed result-set ID, and 1-based rank. Exactly one trigger per rank is eligible for each registered result set. A replaced or reordered result set needs its own observer. Unregister recycled elements and close the observer on navigation or consent revocation.
 
 The collection profile accepts `impressions.minVisiblePercent` as an integer from 1 to 100 in TOML, YAML, or JSON. The default follows the [Google Tag Manager Element Visibility trigger](https://support.google.com/tagmanager/answer/7679410?hl=en). The collector does not require a minimum duration or measure occlusion by an overlay or the user's attention. See the [Intersection Observer specification](https://www.w3.org/TR/intersection-observer/).
 
@@ -57,11 +57,11 @@ For example, pass `metadata: { experiment_id: "search-ranking", variant: "treatm
 
 ## Duration and search metrics
 
-The collector provides opt-in engagement timing. The demo records whole-second deltas as `result_dwell` and supplies the original click session, query, result set, ordinal, item and detail-view ID. The search measurement helper records submitted searches, completed renders and the delay to the first click.
+The collector provides opt-in engagement timing. The browser test fixture records whole-second deltas as `result_dwell` and supplies the original click session, query, result set, ordinal, item and detail-view ID. The search measurement helper records submitted searches, completed renders and the delay to the first click.
 
 | Metric | Observation and aggregation |
 | --- | --- |
-| Session elapsed time | Time from the assigned session start to the event. A fresh session starts at zero. This is a wall-clock duration for funnel analysis and can include idle periods. The demo uses `session_elapsed_ms` at dwell checkpoints. |
+| Session elapsed time | Time from the assigned session start to the event. A fresh session starts at zero. This is a wall-clock duration for funnel analysis and can include idle periods. The browser test fixture uses `session_elapsed_ms` at dwell checkpoints. |
 | Engaged time on a detail view | Sum eligible intervals for one rendered detail view. Start after consent when the view is visible and focused. End the interval at blur, hidden state, route exit, consent withdrawal or the configured inactivity cutoff, whichever comes first. |
 | Search-result dwell | Attribute engaged time on an instrumented destination to the originating result click. Keep click-to-return elapsed time as a separate metric. Treat an unobserved destination or missing return as unknown. |
 | Time to first click | From rendering a particular result set until its first click. Use a render-based denominator and report the no-click count with its observation window. |

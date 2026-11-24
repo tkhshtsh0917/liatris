@@ -5,7 +5,7 @@
 リポジトリルートで指定の Node.js を使って実行します。依存関係は `mise exec -- npm ci`、3 種類のブラウザエンジンは `mise exec -- npx playwright install chromium firefox webkit` でインストールします。
 
 ```sh
-mise exec -- npm run demo:build
+mise exec -- npm run test:browser:build
 mise exec -- node benchmarks/delivery.ts server
 mise exec -- node benchmarks/delivery.ts server-batch
 mise exec -- node benchmarks/delivery.ts browser
@@ -28,7 +28,7 @@ shasum -a 256 -c SHA256SUMS && tar -xzf liatris-browser.tar.gz
 ```
 
 ```sh
-mise exec -- npm run demo:build
+mise exec -- npm run test:browser:build
 mise exec -- node benchmarks/delivery.ts browser-session /path/to/liatris-browser
 ```
 

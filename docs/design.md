@@ -18,9 +18,9 @@ The default session timeout is 30 minutes of inactivity. Same-origin tabs can sh
 
 ## Delivery
 
-The HTTP/JSON sender omits ambient credentials and the referrer. The receiver requires an explicit access policy. Its bearer mode checks authenticated claims against the configured audience, expiry, tenant, application, and `liatris:write` permission before processing the body. The demo selects direct loopback access.
+The HTTP/JSON sender omits ambient credentials and the referrer. The receiver requires an explicit access policy. Its bearer mode checks authenticated claims against the configured audience, expiry, tenant, application, and `liatris:write` permission before processing the body. The browser test fixture selects direct loopback access.
 
-The local reference receiver accepts HTTP/JSON, checks the profile hash and payload, and responds after its sink completes. The demo sink commits the record to SQLite before acknowledging it and prints its category to the terminal.
+The local reference receiver accepts HTTP/JSON, checks the profile hash and payload, and responds after its sink completes. The browser test sink commits the record to SQLite before acknowledging it and prints its category to the terminal.
 
 Server-side forwarding adapters read accepted records from the SQLite outbox and publish them to a streaming destination selected by the deployment. Each adapter preserves the UBI envelope and translates destination acknowledgements and failures into outbox updates. Amazon Kinesis Data Streams is the reference example. Future transports are tracked on the [roadmap](roadmap.md#optional-transport). See [durable event delivery](delivery.md) for the queue, retry and deduplication contracts. Browser unload and offline recovery require separate tests.
 

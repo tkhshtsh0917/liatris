@@ -18,7 +18,6 @@
     "tools/**/*.ts",
     "tests/**/*.ts",
     "server/**/*.ts",
-    "demo/**/*.ts",
 		"integration/**/*.ts",
 		"benchmarks/**/*.ts"
   ]

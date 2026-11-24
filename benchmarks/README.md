@@ -5,7 +5,7 @@
 Run the checks from the repository root with the pinned Node.js version. Install dependencies with `mise exec -- npm ci` and the three browser engines with `mise exec -- npx playwright install chromium firefox webkit`.
 
 ```sh
-mise exec -- npm run demo:build
+mise exec -- npm run test:browser:build
 mise exec -- node benchmarks/delivery.ts server
 mise exec -- node benchmarks/delivery.ts server-batch
 mise exec -- node benchmarks/delivery.ts browser
@@ -28,7 +28,7 @@ shasum -a 256 -c SHA256SUMS && tar -xzf liatris-browser.tar.gz
 ```
 
 ```sh
-mise exec -- npm run demo:build
+mise exec -- npm run test:browser:build
 mise exec -- node benchmarks/delivery.ts browser-session /path/to/liatris-browser
 ```
 

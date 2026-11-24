@@ -20,10 +20,18 @@ const port = process.env.LIATRIS_BROWSER_TEST_PORT ?? "42881";
 const origin = `http://127.0.0.1:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "liatris-browser-"));
 const database = join(directory, "intake.sqlite");
-const server = spawn(process.execPath, ["demo/server.ts"], {
-	env: { ...process.env, LIATRIS_DEMO_PORT: port, LIATRIS_DB: database },
-	stdio: ["ignore", "pipe", "inherit"],
-});
+const server = spawn(
+	process.execPath,
+	["tests/browser/fixture-site/server.ts"],
+	{
+		env: {
+			...process.env,
+			LIATRIS_BROWSER_TEST_PORT: port,
+			LIATRIS_DB: database,
+		},
+		stdio: ["ignore", "pipe", "inherit"],
+	},
+);
 
 before(async () => {
 	const lines = createInterface({ input: server.stdout });
@@ -34,7 +42,7 @@ before(async () => {
 	await Promise.race([
 		listening.promise,
 		once(server, "exit").then(([code]) => {
-			throw new Error(`demo server exited (${code})`);
+			throw new Error(`fixture server exited (${code})`);
 		}),
 	]);
 });

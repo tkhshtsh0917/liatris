@@ -4,27 +4,17 @@
 
 まず一つの検索画面で、検索開始・実際に表示した結果・結果のクリックを記録します。導入先のアプリケーションは、検索の文脈と同意状態を渡します。Liatris がイベントの検証、セッションの付与、配送を担当します。
 
-## 1. デモで一連の動作を確認する
+## 1. 導入例で一連の動作を確認する
 
-Liatris のチェックアウトで次を実行します。
-
-```sh
-mise install
-mise exec -- npm ci
-mise exec -- npm run demo
-```
-
-[デモ](http://127.0.0.1:4173/)を開き、収集を許可し、**garden tools** で検索して **Garden spade** をクリックします。ブラウザの開発者ツールの Network で、`/api/ubi` へのリクエストを開き、JSON 配列内のレコードを確認します。ターミナルには受信したイベント名が出ます。デモはページと受信 API を同じループバックのオリジンで提供します。
+[Liatris Demo](https://github.com/tkhshtsh0917/liatris-demo) の README に沿って、ループバックのストアフロントを起動します。計測を許可し、**ノート** で検索して **方眼ノート** をクリックします。ブラウザの開発者ツールの Network で `/api/ubi` のリクエストを開き、JSON 配列を確認します。
 
 | 確認すること | 期待される結果 |
 | --- | --- |
 | 検索開始 | `search_submitted` のペイロードに `query_id` があり、検索語は含まれません。 |
 | 結果表示 | `results_shown` に同じ `query_id` があり、`metadata.result_set`、`metadata.result_count: 2`、`metadata.ranking_version` が付きます。 |
-| クリック | `click` に同じ `query_id` と `metadata.result_set` が付きます。表示順位は `event_attributes.position.ordinal: 2`、アイテム ID は `event_attributes.object.object_id: "spade"` です。 |
-| ゼロ件表示 | **no results** で検索すると、`result_count: 0` の `results_shown` が記録されます。 |
+| クリック | `click` に同じ `query_id` と `metadata.result_set` が付きます。表示順位は `event_attributes.position.ordinal: 2`、アイテム ID は `event_attributes.object.object_id: "grid-notebook"` です。 |
+| ゼロ件表示 | **月面基地** で検索すると、`result_count: 0` の `results_shown` が記録されます。 |
 | 受領 | リファレンス受信側の HTTP 200 の本文に、保存された各 `event_id` の `accepted` が含まれます。 |
-
-デモではサンプルの検索語を含む UBI Query も任意の別レコードとして送ります。以下の3イベントの組み込み例は検索語を収集しません。
 
 ## 2. ブラウザ SDK を配置し、プロファイルをコンパイルする
 
@@ -120,7 +110,7 @@ export async function createSearchTracking(obtainWriteToken) {
 | 応答を表示できるようになったとき | `request.render({ resultCount, rankingVersion }, draw)` に、実際の表示件数と採用した順位付けの版を渡します。`draw(display)` の中で同期的に一覧を描画し、クリック時に使う `display` をそれぞれのカードと一緒に保持します。非同期描画のフレームワークでは、表示が確定する箇所に計測をつなぎます。同意などで計測が無効な場合、`display` は `undefined` になります。 |
 | 表示中の結果をクリックしたとき | `collector.trackEvent("click", ...)` に、そのカードの表示時の文脈、アイテム ID、表示順位を渡します。同意シグナルが有効な間は、クリックされたカードの表示時の文脈を使います。 |
 
-`request.submitted` とクリック時の `trackEvent` の Promise でエラーを処理します。`request.render` が Promise を返した場合も同様に処理します。検索の画面遷移や業務処理は収集結果を待たずに進めます。デモのソースでは、必要に応じて追加できる露出・滞在時間も含めて、実際の呼び出し箇所が確認できます。[デモのソース](../../demo/browser.ts)
+`request.submitted` とクリック時の `trackEvent` の Promise でエラーを処理します。`request.render` が Promise を返した場合も同様に処理します。検索の画面遷移や業務処理は収集結果を待たずに進めます。ストアフロントでは、露出を含めた実際の呼び出し箇所を確認できます。滞在時間の契約はイベントのドキュメントに記載しています。[ストアフロント](https://github.com/tkhshtsh0917/liatris-demo) · [滞在時間と検索指標](event-contracts.md#滞在時間と検索指標)
 
 クリック時の `itemId` と `displayedRank` はアプリケーションの描画処理で決まります。安定した不透明なアイテム ID と、1 始まりの表示順位を渡します。カード本来の操作は計測の条件判定の外で実行します。同意を撤回すると、その表示にひも付くシグナルが中止され、クリックと露出の計測が止まります。再同意は以後の検索に適用されます。
 

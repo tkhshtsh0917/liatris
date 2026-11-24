@@ -1,24 +1,24 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { openEventStore } from "../server/event-store.ts";
-import { createHttpReceiver } from "../server/http.ts";
-import { compileProfile } from "../tools/profile.ts";
+import { openEventStore } from "../../../server/event-store.ts";
+import { createHttpReceiver } from "../../../server/http.ts";
+import { compileProfile } from "../../../tools/profile.ts";
 
-const port = Number(process.env.LIATRIS_DEMO_PORT ?? "4173");
+const port = Number(process.env.LIATRIS_BROWSER_TEST_PORT ?? "4173");
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
-	throw new RangeError("invalid demo port");
+	throw new RangeError("invalid fixture port");
 }
 const origin = `http://127.0.0.1:${port}`;
 
 const { profile, sha256 } = compileProfile(
-	await readFile(new URL("../examples/shop.toml", import.meta.url), "utf8"),
+	await readFile(
+		new URL("../../../examples/shop.toml", import.meta.url),
+		"utf8",
+	),
 	"toml",
 );
 
-const store = openEventStore(
-	process.env.LIATRIS_DB ?? "liatris-demo.sqlite",
-	profile,
-);
+const store = openEventStore(process.env.LIATRIS_DB ?? ":memory:", profile);
 const receive = createHttpReceiver(
 	profile,
 	sha256,
@@ -43,8 +43,11 @@ const receive = createHttpReceiver(
 const files = new Map([
 	["/", ["./index.html", "text/html; charset=utf-8"]],
 	[
-		"/assets/demo/browser.js",
-		["../dist/demo/demo/browser.js", "text/javascript"],
+		"/assets/tests/browser/fixture-site/browser.js",
+		[
+			"../../../dist/browser-fixture/tests/browser/fixture-site/browser.js",
+			"text/javascript",
+		],
 	],
 ]);
 for (const name of [
@@ -65,7 +68,7 @@ for (const name of [
 	"session-store",
 ]) {
 	files.set(`/assets/src/${name}.js`, [
-		`../dist/demo/src/${name}.js`,
+		`../../../dist/browser-fixture/src/${name}.js`,
 		"text/javascript",
 	]);
 }

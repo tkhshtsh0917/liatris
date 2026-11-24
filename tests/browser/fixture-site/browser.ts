@@ -3,16 +3,16 @@ import {
 	createCollector,
 	createHttpBatchDelivery,
 	type WithdrawalRetry,
-} from "../src/collector.ts";
-import { observeEngagement } from "../src/engagement.ts";
-import { observeResultImpressions } from "../src/impressions.ts";
-import type { Profile } from "../src/profile.ts";
-import { createQueuedDelivery } from "../src/queued-delivery.ts";
-import type { EventInput } from "../src/records.ts";
+} from "../../../src/collector.ts";
+import { observeEngagement } from "../../../src/engagement.ts";
+import { observeResultImpressions } from "../../../src/impressions.ts";
+import type { Profile } from "../../../src/profile.ts";
+import { createQueuedDelivery } from "../../../src/queued-delivery.ts";
+import type { EventInput } from "../../../src/records.ts";
 import {
 	createSearchMeasurement,
 	type DisplayedSearchResults,
-} from "../src/search-measurement.ts";
+} from "../../../src/search-measurement.ts";
 
 type Target = { id: string; title: string };
 const catalog: Record<string, Target[]> = {

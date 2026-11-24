@@ -3,8 +3,8 @@
   "compilerOptions": {
     "noEmit": false,
     "rootDir": ".",
-    "outDir": "./dist/demo",
+    "outDir": "./dist/browser-fixture",
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["demo/browser.ts", "src/**/*.ts"]
+  "include": ["tests/browser/fixture-site/browser.ts", "src/**/*.ts"]
 }
