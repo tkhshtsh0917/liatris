@@ -59,7 +59,7 @@ let retryMs = 1_000;
 try {
 	while (!stop.signal.aborted) {
 		let failed = false;
-		let forwarded = 0;
+		let progressed = false;
 		try {
 			const signal = AbortSignal.any([
 				stop.signal,
@@ -73,7 +73,11 @@ try {
 				signal,
 			);
 			failed = result.failed > 0;
-			forwarded = result.sent;
+			progressed = result.sent > 0 || result.quarantined > 0;
+			if (result.quarantined)
+				console.warn(
+					`Quarantined ${result.quarantined} event(s) with misplaced metadata`,
+				);
 		} catch {
 			if (stop.signal.aborted) break;
 			failed = true;
@@ -85,7 +89,7 @@ try {
 			retryMs = Math.min(30_000, retryMs * 2);
 		} else {
 			retryMs = 1_000;
-			if (!forwarded)
+			if (!progressed)
 				await sleep(idlePollMs, undefined, { signal: stop.signal });
 		}
 	}

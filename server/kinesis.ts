@@ -7,7 +7,7 @@ import type { openEventStore } from "./event-store.ts";
 
 type Outbox = Pick<
 	ReturnType<typeof openEventStore>,
-	"pending" | "markForwarded"
+	"pending" | "markForwarded" | "markQuarantined"
 >;
 type PutRecords = (
 	input: PutRecordsCommandInput,
@@ -34,8 +34,17 @@ export async function forwardToKinesis(
 	signal?: AbortSignal,
 ) {
 	signal?.throwIfAborted();
-	const batch = outbox.pending(100);
-	if (batch.length === 0) return { sent: 0, failed: 0 };
+	const batch: Envelope[] = [];
+	const quarantined: string[] = [];
+	for (const record of outbox.pending(100)) {
+		// Older receivers could save metadata inside an event's UBI payload.
+		if (record.kind === "event" && Object.hasOwn(record.payload, "metadata"))
+			quarantined.push(record.event_id);
+		else batch.push(record);
+	}
+	outbox.markQuarantined(quarantined);
+	if (batch.length === 0)
+		return { sent: 0, failed: 0, quarantined: quarantined.length };
 
 	const response = await putRecords(
 		{
@@ -60,5 +69,6 @@ export async function forwardToKinesis(
 	return {
 		sent: acknowledged.length,
 		failed: batch.length - acknowledged.length,
+		quarantined: quarantined.length,
 	};
 }

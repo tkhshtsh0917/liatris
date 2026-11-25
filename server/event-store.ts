@@ -24,19 +24,33 @@ export function openEventStore(path: string, { tenant, application }: Scope) {
 			PRAGMA busy_timeout = 5000;
 			PRAGMA journal_mode = WAL;
 			PRAGMA synchronous = FULL;
-			CREATE TABLE IF NOT EXISTS events (
-				tenant TEXT NOT NULL,
-				application TEXT NOT NULL,
-				event_id TEXT NOT NULL,
-				envelope TEXT NOT NULL,
-				received_at INTEGER NOT NULL,
-				forwarded_at INTEGER,
-				PRIMARY KEY (tenant, application, event_id)
-			) STRICT;
-			CREATE INDEX IF NOT EXISTS pending_events
-			ON events (tenant, application, received_at)
-			WHERE forwarded_at IS NULL;
 		`);
+		transaction(() => {
+			db.exec(`
+				CREATE TABLE IF NOT EXISTS events (
+					tenant TEXT NOT NULL,
+					application TEXT NOT NULL,
+					event_id TEXT NOT NULL,
+					envelope TEXT NOT NULL,
+					received_at INTEGER NOT NULL,
+					forwarded_at INTEGER,
+					quarantined_at INTEGER,
+					PRIMARY KEY (tenant, application, event_id)
+				) STRICT;
+			`);
+			const columns = db.prepare("PRAGMA table_info(events)").all();
+			if (!columns.some(({ name }) => name === "quarantined_at")) {
+				db.exec(`
+					ALTER TABLE events ADD COLUMN quarantined_at INTEGER;
+					DROP INDEX IF EXISTS pending_events;
+				`);
+			}
+			db.exec(`
+				CREATE INDEX IF NOT EXISTS pending_events
+				ON events (tenant, application, received_at)
+				WHERE forwarded_at IS NULL AND quarantined_at IS NULL;
+			`);
+		});
 	} catch (error) {
 		db.close();
 		throw error;
@@ -51,12 +65,17 @@ export function openEventStore(path: string, { tenant, application }: Scope) {
 		SELECT envelope FROM events WHERE tenant = ? AND application = ? AND event_id = ?
 	`);
 	const pending = db.prepare(`
-		SELECT envelope FROM events WHERE tenant = ? AND application = ? AND forwarded_at IS NULL
+		SELECT envelope FROM events WHERE tenant = ? AND application = ?
+		AND forwarded_at IS NULL AND quarantined_at IS NULL
 		ORDER BY received_at, rowid LIMIT ?
 	`);
 	const forwarded = db.prepare(`
 		UPDATE events SET forwarded_at = ? WHERE tenant = ? AND application = ? AND event_id = ?
-		AND forwarded_at IS NULL
+		AND forwarded_at IS NULL AND quarantined_at IS NULL
+	`);
+	const quarantined = db.prepare(`
+		UPDATE events SET quarantined_at = ? WHERE tenant = ? AND application = ? AND event_id = ?
+		AND forwarded_at IS NULL AND quarantined_at IS NULL
 	`);
 
 	function transaction<T>(write: () => T): T {
@@ -120,6 +139,14 @@ export function openEventStore(path: string, { tenant, application }: Scope) {
 			const now = Date.now();
 			transaction(() => {
 				for (const id of ids) forwarded.run(now, tenant, application, id);
+			});
+		},
+		/** Stops sending invalid rows while retaining their original envelopes. */
+		markQuarantined(ids: readonly string[]) {
+			if (ids.length === 0) return;
+			const now = Date.now();
+			transaction(() => {
+				for (const id of ids) quarantined.run(now, tenant, application, id);
 			});
 		},
 		close() {
