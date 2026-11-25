@@ -40,7 +40,7 @@ A process can stop after the destination accepts a record and before the outbox 
 
 Run one forwarding worker per SQLite outbox and stream. Provide `LIATRIS_KINESIS_STREAM`, `AWS_REGION` and a server-side AWS credential provider. Set `LIATRIS_DB` to the receiver's existing SQLite outbox. Start intake first so it creates the outbox schema. Set `LIATRIS_PROFILE` to the receiver's TOML profile if its tenant or application differs from the sample profile. It uses HTTP/1.1 when a plain HTTP Kinesis endpoint override is configured for local tests. The worker checks an empty outbox every 250 ms and applies exponential backoff after a forwarding error.
 
-The worker upgrades the outbox schema on startup. If an older receiver stored an unsent event with `metadata` inside its UBI `payload`, the worker sets `quarantined_at` and skips that event. The original envelope stays in SQLite for review under the deployment's retention policy. Valid events from earlier profiles remain eligible for forwarding. Replace any older forwarding worker before resuming delivery.
+The worker upgrades the outbox schema on startup. If an older receiver stored an unsent event with `metadata` inside its UBI `payload`, the worker sets `quarantined_at` and skips that event. It logs the count after committing quarantine, before sending the remaining records to Kinesis. The original envelope stays in SQLite for review under the deployment's retention policy. Valid events from earlier profiles remain eligible for forwarding. Replace any older forwarding worker before resuming delivery.
 
 ```sh
 LIATRIS_DB=path/to/events.sqlite LIATRIS_PROFILE=path/to/profile.toml mise exec -- npm run forward:kinesis

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { openEventStore } from "../server/event-store.ts";
+import type { Envelope } from "../src/records.ts";
+import { compileProfile } from "../tools/profile.ts";
 
 const entry = fileURLToPath(
 	new URL("../tools/forward-kinesis.ts", import.meta.url),
@@ -56,4 +62,122 @@ test("the Kinesis worker refuses to create or initialize a database at startup",
 	} finally {
 		unchanged.close();
 	}
+});
+
+test("the worker reports committed quarantine even when the same batch must retry", {
+	timeout: 15_000,
+}, async (t) => {
+	const cwd = await mkdtemp(join(tmpdir(), "liatris-forwarding-"));
+	const database = join(cwd, "outbox.sqlite");
+	const { profile, sha256 } = compileProfile(
+		await readFile(new URL("../examples/shop.toml", import.meta.url), "utf8"),
+		"toml",
+	);
+	const store = openEventStore(database, profile);
+	t.after(async () => {
+		store.close();
+		await rm(cwd, { recursive: true, force: true });
+	});
+	const valid: Envelope = {
+		event_id: crypto.randomUUID(),
+		profile_hash: sha256,
+		kind: "event",
+		payload: {
+			application: profile.application,
+			action_name: "search_submitted",
+			timestamp: new Date().toISOString(),
+			session_id: crypto.randomUUID(),
+		},
+	};
+	await store.accept({
+		...valid,
+		event_id: crypto.randomUUID(),
+		payload: { ...valid.payload, metadata: { legacy_marker: true } },
+	});
+	await store.accept(valid);
+
+	const submissions: string[] = [];
+	const destination = createServer((request, response) => {
+		request.setEncoding("utf8");
+		let body = "";
+		request.on("data", (chunk) => {
+			body += chunk;
+		});
+		request.on("end", () => {
+			submissions.push(body);
+			const headers = { "content-type": "application/x-amz-json-1.1" };
+			if (submissions.length === 1) {
+				response.writeHead(500, headers).end(
+					JSON.stringify({
+						__type: "InternalFailure",
+						message: "simulated outage",
+					}),
+				);
+				return;
+			}
+
+			response.writeHead(200, headers).end(
+				JSON.stringify({
+					FailedRecordCount: 0,
+					Records: [{ ShardId: "shard", SequenceNumber: "1" }],
+				}),
+			);
+		});
+	});
+	const listening = once(destination, "listening");
+	destination.listen(0, "127.0.0.1");
+	await listening;
+	t.after(() => {
+		destination.close();
+		destination.closeAllConnections();
+	});
+	const address = destination.address();
+	assert.ok(address && typeof address !== "string");
+	const worker = spawn(process.execPath, [entry], {
+		cwd,
+		env: {
+			LIATRIS_DB: database,
+			LIATRIS_KINESIS_STREAM: "retry-test",
+			AWS_ENDPOINT_URL_KINESIS: `http://127.0.0.1:${address.port}`,
+			AWS_REGION: "us-east-1",
+			AWS_ACCESS_KEY_ID: "test",
+			AWS_SECRET_ACCESS_KEY: "test",
+			AWS_EC2_METADATA_DISABLED: "true",
+		},
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	const closed = once(worker, "close");
+	let warnings = "";
+	worker.stderr.setEncoding("utf8").on("data", (chunk) => {
+		warnings += chunk;
+	});
+	try {
+		for (let attempt = 0; store.pending(1).length; attempt++) {
+			assert.equal(worker.exitCode, null, warnings);
+			assert.ok(
+				attempt < 100,
+				`The worker did not drain the outbox. ${warnings}`,
+			);
+			await sleep(50);
+		}
+	} finally {
+		worker.kill();
+		await closed;
+	}
+
+	const lines = warnings.trim().split("\n");
+	const quarantine = "Quarantined 1 event(s) with misplaced metadata";
+	const retry = "Kinesis delivery will retry";
+	assert.equal(lines.filter((line) => line === quarantine).length, 1);
+	assert.equal(lines.filter((line) => line === retry).length, 1);
+	assert.ok(lines.indexOf(quarantine) < lines.indexOf(retry));
+	assert.deepEqual(
+		submissions.map((body) => {
+			const { Records } = JSON.parse(body) as { Records: { Data: string }[] };
+			return Records.map(({ Data }) =>
+				JSON.parse(Buffer.from(Data, "base64").toString()),
+			);
+		}),
+		[[valid], [valid]],
+	);
 });

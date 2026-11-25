@@ -43,6 +43,17 @@ const profileFile =
 	new URL("../examples/shop.toml", import.meta.url);
 const { profile } = compileProfile(await readFile(profileFile, "utf8"), "toml");
 const store = openEventStore(database, profile);
+const outbox = {
+	pending: store.pending,
+	markForwarded: store.markForwarded,
+	markQuarantined(ids: readonly string[]) {
+		if (ids.length === 0) return;
+
+		store.markQuarantined(ids);
+		console.warn(`Quarantined ${ids.length} event(s) with misplaced metadata`);
+	},
+};
+
 const endpoint = process.env.AWS_ENDPOINT_URL_KINESIS;
 const client = new KinesisClient({
 	maxAttempts: 1,
@@ -66,7 +77,7 @@ try {
 				AbortSignal.timeout(15_000),
 			]);
 			const result = await forwardToKinesis(
-				store,
+				outbox,
 				stream,
 				(input, abortSignal) =>
 					client.send(new PutRecordsCommand(input), { abortSignal }),
@@ -74,10 +85,6 @@ try {
 			);
 			failed = result.failed > 0;
 			progressed = result.sent > 0 || result.quarantined > 0;
-			if (result.quarantined)
-				console.warn(
-					`Quarantined ${result.quarantined} event(s) with misplaced metadata`,
-				);
 		} catch {
 			if (stop.signal.aborted) break;
 			failed = true;
