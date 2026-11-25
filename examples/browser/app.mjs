@@ -142,6 +142,7 @@ if (savedWithdrawal) void updateConsent(false);
 button.disabled = false;
 button.addEventListener("click", () => {
 	const request = search.beginSearch(crypto.randomUUID());
+	const observed = collector.bindObservation();
 	void request.submitted.catch(captureFailed);
 
 	const rendered = request.render(
@@ -154,7 +155,7 @@ button.addEventListener("click", () => {
 			result.textContent = "Reset your password";
 			item.append(result);
 			results.replaceChildren(item);
-			if (!display) return;
+			if (!display || !observed) return;
 
 			const input = {
 				query_id: display.queryId,
@@ -166,7 +167,7 @@ button.addEventListener("click", () => {
 			};
 			const observer = observeResultImpressions(profile.impressions, () => {
 				if (display.signal.aborted) return;
-				void collector
+				void observed
 					.trackEvent("result_impression", input)
 					.catch(captureFailed);
 			});

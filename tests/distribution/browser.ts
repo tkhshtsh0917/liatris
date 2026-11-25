@@ -19,10 +19,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { openEventStore } from "../../server/event-store.ts";
 import { createHttpReceiver } from "../../server/http.ts";
 import type { Profile } from "../../src/profile.ts";
+import type { Envelope } from "../../src/records.ts";
 
 const root = new URL("../../", import.meta.url);
 const example = new URL("examples/browser/", root);
@@ -119,6 +120,69 @@ async function loadSite(directory: string) {
 		});
 	}
 	return { assets, profile, hash };
+}
+
+async function acceptedEvent(page: Page, action: string) {
+	const response = await page.waitForResponse((response) => {
+		if (new URL(response.url()).pathname !== "/api/ubi" || !response.ok())
+			return false;
+
+		const batch = response.request().postDataJSON() as Envelope[];
+		return batch.some(({ payload }) => payload.action_name === action);
+	});
+	const batch = response.request().postDataJSON() as Envelope[];
+	const event = batch.find(({ payload }) => payload.action_name === action);
+	assert.ok(event);
+	const receipts = await response.json();
+	assert.ok(
+		receipts.some(
+			(receipt: { event_id: string; status: string }) =>
+				receipt.event_id === event.event_id && receipt.status === "accepted",
+		),
+	);
+	return event;
+}
+
+async function verifyDelayedExposure(page: Page, origin: string) {
+	const start = Date.now();
+	await page.clock.setFixedTime(start);
+	await page.goto(origin);
+	await page.locator("#results").evaluate((list) => {
+		list.style.marginTop = "200vh";
+	});
+	await page.getByRole("checkbox").check();
+	await page.getByText("Collection enabled.", { exact: true }).waitFor();
+
+	const search = page.getByRole("button", { name: "Search for account help" });
+	const rendered = acceptedEvent(page, "results_shown");
+	await search.click();
+	const display = await rendered;
+	const result = page.getByRole("button", { name: "Reset your password" });
+	assert.equal(
+		await result.evaluate(
+			(card) => card.getBoundingClientRect().top >= window.innerHeight,
+		),
+		true,
+	);
+
+	await page.clock.setFixedTime(start + 31 * 60_000);
+	const exposed = acceptedEvent(page, "result_impression");
+	await result.scrollIntoViewIfNeeded();
+	const impression = await exposed;
+	assert.equal(
+		impression.payload.timestamp,
+		new Date(start + 31 * 60_000).toISOString(),
+	);
+	assert.equal(impression.payload.session_id, display.payload.session_id);
+	assert.equal(impression.payload.query_id, display.payload.query_id);
+	assert.equal(impression.metadata?.result_set, display.metadata?.result_set);
+
+	const submitted = acceptedEvent(page, "search_submitted");
+	await search.click();
+	assert.notEqual(
+		(await submitted).payload.session_id,
+		display.payload.session_id,
+	);
 }
 
 test("an independent site captures a search using only the extracted SDK", {
@@ -264,6 +328,7 @@ test("an independent site captures a search using only the extracted SDK", {
 				.length,
 			records.length,
 		);
+		await verifyDelayedExposure(await browser.newPage(), origin);
 	} finally {
 		await browser.close();
 	}

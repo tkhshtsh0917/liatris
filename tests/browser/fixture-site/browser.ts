@@ -156,15 +156,16 @@ function openDetail(
 function showResults(
 	display: DisplayedSearchResults | undefined,
 	hits: Target[],
+	observed: ReturnType<typeof collector.bindObservation>,
 ) {
 	impressions?.close();
 	impressions =
-		display && hits.length
+		display && observed && hits.length
 			? observeResultImpressions(profile.impressions, (ordinal) => {
 					const hit = hits[ordinal - 1];
 					if (!hit || display.signal.aborted) return;
 
-					void collector
+					void observed
 						.trackEvent("result_impression", resultEvent(display, hit, ordinal))
 						.catch(() => {
 							status.textContent = "Impression capture failed.";
@@ -281,11 +282,12 @@ form.addEventListener("submit", (event) => {
 
 	const term = searchTerm.value;
 	const hits = catalog[term] ?? [];
+	const search = searchMeasurement.beginSearch(crypto.randomUUID());
+	const observed = collector.bindObservation();
 	const draw = (display?: DisplayedSearchResults) => {
-		showResults(display, hits);
+		showResults(display, hits, observed);
 		summary.textContent = `${hits.length} result(s)`;
 	};
-	const search = searchMeasurement.beginSearch(crypto.randomUUID());
 	void report(search.submitted);
 	const query = search.trackQueryText(term);
 	if (query) void report(query);
