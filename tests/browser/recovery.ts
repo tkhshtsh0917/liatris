@@ -5,6 +5,57 @@ import type { Envelope } from "../../src/records.ts";
 import { openSearch, postedEvents, submission } from "./search-fixture.ts";
 
 export function registerRecoveryTests(origin: string) {
+	test("direct collection can withdraw and resume after the session database is deleted", {
+		timeout: 30_000,
+	}, async (t) => {
+		const browser = await chromium.launch();
+		t.after(() => browser.close());
+		const page = await browser.newPage();
+		await page.goto(origin);
+
+		const result = await page.evaluate(async () => {
+			const { createCollector } = (await import(
+				"/assets/src/collector.js" as string
+			)) as typeof import("../../src/collector.ts");
+			const { openSessionStore } = (await import(
+				"/assets/src/session-store.js" as string
+			)) as typeof import("../../src/session-store.ts");
+			const { profile, sha256 } = await fetch("/demo-config.json").then(
+				(response) => response.json(),
+			);
+			const sessions: unknown[] = [];
+			const collector = createCollector({
+				profile,
+				profileHash: sha256,
+				openStore: openSessionStore,
+				async deliver({ payload }) {
+					sessions.push(payload.session_id);
+				},
+			});
+
+			await collector.setConsent(true);
+			const before = await collector.trackEvent("search_submitted");
+			await new Promise<void>((resolve, reject) => {
+				const request = indexedDB.deleteDatabase("liatris");
+				request.onsuccess = () => resolve();
+				request.onerror = () => reject(request.error);
+				request.onblocked = () => reject(new Error("session deletion blocked"));
+			});
+
+			await collector.setConsent(false);
+			const withdrawn = await collector.trackEvent("search_submitted");
+			await collector.setConsent(true);
+			const resumed = await collector.trackEvent("search_submitted");
+			return { before, withdrawn, resumed, sessions };
+		});
+
+		assert.equal(result.before, "sent");
+		assert.equal(result.withdrawn, "no-consent");
+		assert.equal(result.resumed, "sent");
+		assert.equal(result.sessions.length, 2);
+		assert.notEqual(result.sessions[0], result.sessions[1]);
+	});
+
 	for (const engine of [chromium, firefox, webkit]) {
 		test(`${engine.name()} retries the same event after throttling`, {
 			timeout: 30_000,

@@ -26,10 +26,7 @@ export function memorySessionStore(): SessionStore {
 	};
 }
 
-/** Shares session updates between same-origin tabs using read-write transactions. */
-export function openSessionStore(
-	factory: IDBFactory = globalThis.indexedDB,
-): Promise<SessionStore> {
+function connectSessionDatabase(factory: IDBFactory): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
 		const open = factory.open("liatris", 1);
 		let blocked = false;
@@ -42,41 +39,85 @@ export function openSessionStore(
 		open.onerror = () => reject(open.error);
 		open.onsuccess = () => {
 			const db = open.result;
-			if (blocked) {
-				db.close();
-				return;
-			}
-
-			db.onversionchange = () => db.close();
-			resolve({
-				update(key, next) {
-					return new Promise((commit, fail) => {
-						const tx = db.transaction("sessions", "readwrite");
-						const store = tx.objectStore("sessions");
-						const read = store.get(key);
-						let state: SessionState | null = null;
-						let updateError: unknown;
-
-						tx.oncomplete = () => commit(state);
-						tx.onabort = () =>
-							fail(
-								updateError ??
-									tx.error ??
-									new Error("session transaction aborted"),
-							);
-						read.onsuccess = () => {
-							try {
-								state = next(read.result);
-								if (state === null) store.delete(key);
-								else store.put(state, key);
-							} catch (error) {
-								updateError = error;
-								tx.abort();
-							}
-						};
-					});
-				},
-			});
+			if (blocked) db.close();
+			else resolve(db);
 		};
 	});
+}
+
+function updateSession(tx: IDBTransaction, key: string, next: Update) {
+	return new Promise<SessionState | null>((commit, fail) => {
+		const store = tx.objectStore("sessions");
+		const read = store.get(key);
+		let state: SessionState | null = null;
+		let updateError: unknown;
+
+		tx.oncomplete = () => commit(state);
+		tx.onabort = () =>
+			fail(updateError ?? tx.error ?? new Error("session transaction aborted"));
+		read.onsuccess = () => {
+			try {
+				state = next(read.result);
+				if (state === null) store.delete(key);
+				else store.put(state, key);
+			} catch (error) {
+				updateError = error;
+				tx.abort();
+			}
+		};
+	});
+}
+
+/** Shares session updates across tabs and reconnects when a database is closed. */
+export async function openSessionStore(
+	factory: IDBFactory = globalThis.indexedDB,
+): Promise<SessionStore> {
+	let connection: Promise<IDBDatabase> | undefined;
+
+	function connect() {
+		if (connection) return connection;
+
+		const attempt = connectSessionDatabase(factory).then(
+			(db) => {
+				const invalidate = () => {
+					if (connection === attempt) connection = undefined;
+					db.close();
+				};
+				db.addEventListener("versionchange", invalidate, { once: true });
+				db.addEventListener("close", invalidate, { once: true });
+				return db;
+			},
+			(error: unknown) => {
+				if (connection === attempt) connection = undefined;
+				throw error;
+			},
+		);
+		connection = attempt;
+		return attempt;
+	}
+
+	async function beginUpdate() {
+		const attempt = connect();
+		const db = await attempt;
+		try {
+			return db.transaction("sessions", "readwrite");
+		} catch (error) {
+			// The browser may close the connection before dispatching its close event.
+			if (
+				!(error instanceof DOMException) ||
+				error.name !== "InvalidStateError"
+			)
+				throw error;
+			if (connection === attempt) connection = undefined;
+
+			return (await connect()).transaction("sessions", "readwrite");
+		}
+	}
+
+	await connect();
+	return {
+		async update(key, next) {
+			return updateSession(await beginUpdate(), key, next);
+		},
+	};
 }
