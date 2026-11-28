@@ -66,19 +66,7 @@ function requireOutbox(path: string) {
 						actual.hidden === 0
 					);
 				});
-			const pendingIndex = db
-				.prepare(`
-				SELECT tbl_name FROM main.sqlite_schema
-				WHERE name = 'pending_events' COLLATE NOCASE AND type = 'index'
-			`)
-				.get();
-
-			if (
-				!table ||
-				!matches ||
-				(pendingIndex && pendingIndex.tbl_name !== "events")
-			)
-				throw new Error("unexpected outbox schema");
+			if (!table || !matches) throw new Error("unexpected outbox schema");
 		} finally {
 			db.close();
 		}

@@ -49,6 +49,8 @@ mise exec -- npm run test:kinesis
 
 The Compose test submits a single event and a batch through the reference HTTP receiver, repeats one ID across the two requests, and runs the worker against the explicit receiver database, and checks both envelopes after reading them from Moto. The unit test verifies partial batch responses. Scope the AWS role to writing the selected stream, and validate the production IAM policy and service limits against AWS. [Kinesis IAM documentation](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
 
+When upgrading a v0.3.0 SQLite outbox, the receiver and forwarding worker replace the original Liatris `pending_events` index with `liatris_pending_events`. An application-defined index named `pending_events` is preserved.
+
 ## Verification
 
 For browser delivery tests, install Chromium, Firefox and WebKit with `mise exec -- npx playwright install chromium firefox webkit` and run `mise exec -- npm run test:browser`. The suite checks lost acknowledgements, storage across reloads, revocation from another tab, priority under impression pressure, partial receipts and migration of the previous queue format, offline recovery, 429 backoff, quota recovery and delivery after a suspended page becomes visible. It also checks that after the page and SDK have loaded, the first event can be queued while offline and a session persisted by v0.2.0 can be reused.

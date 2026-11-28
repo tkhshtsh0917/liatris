@@ -6,6 +6,9 @@ import { EventConflictError } from "./intake-error.ts";
 
 type Scope = Pick<Profile, "tenant" | "application">;
 
+const legacyPendingIndex =
+	"CREATE INDEX pending_events ON events (tenant, application, received_at) WHERE forwarded_at IS NULL";
+
 /** Serializes validated JSON consistently for idempotency comparisons. */
 function canonical(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -40,13 +43,23 @@ export function openEventStore(path: string, { tenant, application }: Scope) {
 			`);
 			const columns = db.prepare("PRAGMA table_info(events)").all();
 			if (!columns.some(({ name }) => name === "quarantined_at")) {
-				db.exec(`
-					ALTER TABLE events ADD COLUMN quarantined_at INTEGER;
-					DROP INDEX IF EXISTS pending_events;
-				`);
+				db.exec("ALTER TABLE events ADD COLUMN quarantined_at INTEGER");
+
+				const legacy = db
+					.prepare(`
+					SELECT sql FROM main.sqlite_schema
+					WHERE type = 'index' AND name = 'pending_events' AND tbl_name = 'events'
+				`)
+					.get();
+				// A deployment can have its own index with the same name.
+				if (
+					typeof legacy?.sql === "string" &&
+					legacy.sql.replace(/\s+/g, " ").trim() === legacyPendingIndex
+				)
+					db.exec("DROP INDEX main.pending_events");
 			}
 			db.exec(`
-				CREATE INDEX IF NOT EXISTS pending_events
+				CREATE INDEX IF NOT EXISTS main.liatris_pending_events
 				ON events (tenant, application, received_at)
 				WHERE forwarded_at IS NULL AND quarantined_at IS NULL;
 			`);

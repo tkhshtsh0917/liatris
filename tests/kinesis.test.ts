@@ -84,7 +84,7 @@ function writeLegacyOutbox(path: string, records: Envelope[]) {
 				forwarded_at INTEGER,
 				PRIMARY KEY (tenant, application, event_id)
 			) STRICT;
-			CREATE INDEX pending_events ON events (tenant, application, received_at)
+			CREATE INDEX IF NOT EXISTS pending_events ON events (tenant, application, received_at)
 				WHERE forwarded_at IS NULL;
 		`);
 		const insert = db.prepare(
@@ -96,6 +96,38 @@ function writeLegacyOutbox(path: string, records: Envelope[]) {
 		db.close();
 	}
 }
+
+test("migrating a legacy receiver preserves an application index with the old outbox index name", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "liatris-kinesis-"));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const path = join(directory, "shared.sqlite");
+	const db = new DatabaseSync(path);
+	try {
+		db.exec(`
+			CREATE TABLE jobs (job_id TEXT);
+			CREATE UNIQUE INDEX pending_events ON jobs (job_id);
+			INSERT INTO jobs VALUES ('demo');
+		`);
+		writeLegacyOutbox(path, []);
+
+		const store = openEventStore(path, {
+			tenant: "test",
+			application: "search",
+		});
+		store.close();
+
+		assert.throws(
+			() => db.exec("INSERT INTO jobs VALUES ('demo')"),
+			/UNIQUE constraint failed: jobs.job_id/,
+		);
+		const index = db.prepare(
+			"SELECT tbl_name FROM sqlite_schema WHERE name = 'liatris_pending_events'",
+		);
+		assert.equal(index.get()?.tbl_name, "events");
+	} finally {
+		db.close();
+	}
+});
 
 test("quarantines misplaced metadata from an older outbox and forwards valid records from that profile", async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), "liatris-kinesis-"));
@@ -148,6 +180,15 @@ test("quarantines misplaced metadata from an older outbox and forwards valid rec
 
 	const db = new DatabaseSync(path, { readOnly: true });
 	t.after(() => db.close());
+	assert.deepEqual(
+		db
+			.prepare(
+				"SELECT name FROM sqlite_schema WHERE name IN ('pending_events', 'liatris_pending_events')",
+			)
+			.all()
+			.map(({ name }) => name),
+		["liatris_pending_events"],
+	);
 	const find = db.prepare(
 		"SELECT envelope, forwarded_at, quarantined_at FROM events WHERE event_id = ?",
 	);

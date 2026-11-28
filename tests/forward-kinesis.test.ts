@@ -118,10 +118,11 @@ test("the worker reports committed quarantine even when the same batch must retr
 	const db = new DatabaseSync(database);
 	t.after(() => db.close());
 	db.exec(`
-		DROP INDEX pending_events;
+		DROP INDEX liatris_pending_events;
 		ALTER TABLE events DROP COLUMN quarantined_at;
-		CREATE INDEX pending_events ON events (tenant, application, received_at)
-			WHERE forwarded_at IS NULL;
+		CREATE TABLE jobs (job_id TEXT);
+		CREATE UNIQUE INDEX pending_events ON jobs (job_id);
+		INSERT INTO jobs VALUES ('demo');
 	`);
 	const isForwarded = db.prepare(
 		"SELECT forwarded_at FROM events WHERE event_id = ?",
@@ -199,6 +200,11 @@ test("the worker reports committed quarantine even when the same batch must retr
 		worker.kill();
 		await closed;
 	}
+
+	assert.throws(
+		() => db.exec("INSERT INTO jobs VALUES ('demo')"),
+		/UNIQUE constraint failed: jobs.job_id/,
+	);
 
 	const lines = warnings.trim().split("\n");
 	const quarantine = "Quarantined 1 event(s) with misplaced metadata";
