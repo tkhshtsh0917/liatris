@@ -49,7 +49,7 @@ mise exec -- npm run test:kinesis
 
 The Compose test submits a single event and a batch through the reference HTTP receiver, repeats one ID across the two requests, and runs the worker against the explicit receiver database, and checks both envelopes after reading them from Moto. The unit test verifies partial batch responses. Scope the AWS role to writing the selected stream, and validate the production IAM policy and service limits against AWS. [Kinesis IAM documentation](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
 
-When upgrading a v0.3.0 SQLite outbox, the receiver and forwarding worker replace the original Liatris `pending_events` index with `liatris_pending_events`. An application-defined index named `pending_events` is preserved.
+The receiver checks the schema and composite primary key of an existing `events` table before changing the SQLite journal mode or migrating the table. When upgrading a v0.3.0 SQLite outbox, the receiver and forwarding worker replace the original Liatris `pending_events` index with `liatris_pending_events`. An application-defined index named `pending_events` is preserved.
 
 ## Verification
 

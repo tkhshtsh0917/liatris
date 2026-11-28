@@ -30,6 +30,30 @@ function record(): Envelope {
 	};
 }
 
+test("rejects an incompatible events table without modifying the database", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "liatris-events-"));
+	t.after(() => rm(directory, { recursive: true }));
+	const path = join(directory, "report.sqlite");
+	const report = new DatabaseSync(path);
+	try {
+		report.exec(`
+			CREATE TABLE events AS
+			SELECT 'test' AS tenant, 'shop' AS application, 'one' AS event_id,
+				'{}' AS envelope, 0 AS received_at, NULL AS forwarded_at;
+			CREATE INDEX pending_events ON events (received_at);
+		`);
+	} finally {
+		report.close();
+	}
+	const original = await readFile(path);
+
+	assert.throws(
+		() => openEventStore(path, profile),
+		/unexpected outbox schema/,
+	);
+	assert.deepEqual(await readFile(path), original);
+});
+
 test("keeps acknowledgements idempotent across restarts and isolates tenants", async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), "liatris-events-"));
 	t.after(() => rm(directory, { recursive: true }));

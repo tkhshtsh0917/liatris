@@ -49,7 +49,7 @@ mise exec -- npm run test:kinesis
 
 Compose のテストは、リファレンス HTTP 受信側へ単件とバッチで送信します。同じイベント ID を両方のリクエストで送り、受信側のデータベースを明示してワーカーを実行し、Moto から読み戻した2件のエンベロープを照合します。バッチの一部だけが成功する場合は単体テストで検証します。IAM ロールは対象ストリームへの書き込みに限定し、本番の IAM ポリシーとサービスの制限は AWS 上で検証します。[Kinesis の IAM 文書](https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html)
 
-v0.3.0 の SQLite 送信待ちデータベースを更新すると、受信側と転送ワーカーは Liatris が作成した旧版の `pending_events` インデックスを `liatris_pending_events` に置き換えます。アプリケーションが定義した同名の `pending_events` インデックスは保持します。
+受信側は、SQLite のジャーナルモードの変更やテーブルの移行に先立ち、既存の `events` テーブルのスキーマと複合主キーを確認します。v0.3.0 の SQLite 送信待ちデータベースを更新すると、受信側と転送ワーカーは Liatris が作成した旧版の `pending_events` インデックスを `liatris_pending_events` に置き換えます。アプリケーションが定義した同名の `pending_events` インデックスは保持します。
 
 ## 検証
 

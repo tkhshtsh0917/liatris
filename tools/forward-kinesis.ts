@@ -5,6 +5,7 @@ import { KinesisClient, PutRecordsCommand } from "@aws-sdk/client-kinesis";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { openEventStore } from "../server/event-store.ts";
 import { forwardToKinesis } from "../server/kinesis.ts";
+import { readOutboxSchema } from "../server/outbox-schema.ts";
 import { compileProfile } from "./profile.ts";
 
 const stream = process.env.LIATRIS_KINESIS_STREAM;
@@ -17,56 +18,13 @@ if (!database?.trim())
 		"configure LIATRIS_DB with the receiver's existing SQLite outbox",
 	);
 
-const legacyColumns = [
-	{ name: "tenant", type: "TEXT", required: 1, pk: 1 },
-	{ name: "application", type: "TEXT", required: 1, pk: 2 },
-	{ name: "event_id", type: "TEXT", required: 1, pk: 3 },
-	{ name: "envelope", type: "TEXT", required: 1, pk: 0 },
-	{ name: "received_at", type: "INTEGER", required: 1, pk: 0 },
-	{ name: "forwarded_at", type: "INTEGER", required: 0, pk: 0 },
-];
-const quarantineColumn = {
-	name: "quarantined_at",
-	type: "INTEGER",
-	required: 0,
-	pk: 0,
-};
-
 /** Checks the receiver's schema in read-only mode before opening a forwarding store. */
 function requireOutbox(path: string) {
 	try {
 		const db = new DatabaseSync(path, { readOnly: true });
 		try {
-			const table = db
-				.prepare(`
-				SELECT 1 FROM pragma_table_list('events')
-				WHERE schema = 'main' AND name = 'events' AND type = 'table'
-				AND strict = 1 AND wr = 0
-			`)
-				.get();
-			const columns = db
-				.prepare(`
-				SELECT name, type, "notnull" AS required, pk, hidden
-				FROM pragma_table_xinfo('events', 'main') ORDER BY cid
-			`)
-				.all();
-			const expected =
-				columns.length === legacyColumns.length
-					? legacyColumns
-					: [...legacyColumns, quarantineColumn];
-			const matches =
-				columns.length === expected.length &&
-				expected.every((column, index) => {
-					const actual = columns[index];
-					return (
-						actual.name === column.name &&
-						actual.type === column.type &&
-						actual.required === column.required &&
-						actual.pk === column.pk &&
-						actual.hidden === 0
-					);
-				});
-			if (!table || !matches) throw new Error("unexpected outbox schema");
+			if (readOutboxSchema(db) === "missing")
+				throw new Error("outbox table does not exist");
 		} finally {
 			db.close();
 		}

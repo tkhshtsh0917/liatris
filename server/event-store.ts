@@ -3,6 +3,7 @@ import { type BatchReceipt, maxBatchEvents } from "../src/batch.ts";
 import type { Profile } from "../src/profile.ts";
 import type { Envelope } from "../src/records.ts";
 import { EventConflictError } from "./intake-error.ts";
+import { readOutboxSchema } from "./outbox-schema.ts";
 
 type Scope = Pick<Profile, "tenant" | "application">;
 
@@ -23,14 +24,18 @@ function canonical(value: unknown): string {
 export function openEventStore(path: string, { tenant, application }: Scope) {
 	const db = new DatabaseSync(path);
 	try {
+		// Changing the journal mode can persist even if schema setup later fails.
+		readOutboxSchema(db);
 		db.exec(`
 			PRAGMA busy_timeout = 5000;
 			PRAGMA journal_mode = WAL;
 			PRAGMA synchronous = FULL;
 		`);
 		transaction(() => {
-			db.exec(`
-				CREATE TABLE IF NOT EXISTS events (
+			const schema = readOutboxSchema(db);
+			if (schema === "missing")
+				db.exec(`
+				CREATE TABLE events (
 					tenant TEXT NOT NULL,
 					application TEXT NOT NULL,
 					event_id TEXT NOT NULL,
@@ -41,8 +46,7 @@ export function openEventStore(path: string, { tenant, application }: Scope) {
 					PRIMARY KEY (tenant, application, event_id)
 				) STRICT;
 			`);
-			const columns = db.prepare("PRAGMA table_info(events)").all();
-			if (!columns.some(({ name }) => name === "quarantined_at")) {
+			if (schema === "legacy") {
 				db.exec("ALTER TABLE events ADD COLUMN quarantined_at INTEGER");
 
 				const legacy = db
