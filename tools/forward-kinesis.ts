@@ -17,15 +17,68 @@ if (!database?.trim())
 		"configure LIATRIS_DB with the receiver's existing SQLite outbox",
 	);
 
+const legacyColumns = [
+	{ name: "tenant", type: "TEXT", required: 1, pk: 1 },
+	{ name: "application", type: "TEXT", required: 1, pk: 2 },
+	{ name: "event_id", type: "TEXT", required: 1, pk: 3 },
+	{ name: "envelope", type: "TEXT", required: 1, pk: 0 },
+	{ name: "received_at", type: "INTEGER", required: 1, pk: 0 },
+	{ name: "forwarded_at", type: "INTEGER", required: 0, pk: 0 },
+];
+const quarantineColumn = {
+	name: "quarantined_at",
+	type: "INTEGER",
+	required: 0,
+	pk: 0,
+};
+
 /** Checks the receiver's schema in read-only mode before opening a forwarding store. */
 function requireOutbox(path: string) {
 	try {
 		const db = new DatabaseSync(path, { readOnly: true });
 		try {
-			db.prepare(`
-				SELECT tenant, application, event_id, envelope, received_at, forwarded_at
-				FROM events LIMIT 0
-			`).get();
+			const table = db
+				.prepare(`
+				SELECT 1 FROM pragma_table_list('events')
+				WHERE schema = 'main' AND name = 'events' AND type = 'table'
+				AND strict = 1 AND wr = 0
+			`)
+				.get();
+			const columns = db
+				.prepare(`
+				SELECT name, type, "notnull" AS required, pk, hidden
+				FROM pragma_table_xinfo('events', 'main') ORDER BY cid
+			`)
+				.all();
+			const expected =
+				columns.length === legacyColumns.length
+					? legacyColumns
+					: [...legacyColumns, quarantineColumn];
+			const matches =
+				columns.length === expected.length &&
+				expected.every((column, index) => {
+					const actual = columns[index];
+					return (
+						actual.name === column.name &&
+						actual.type === column.type &&
+						actual.required === column.required &&
+						actual.pk === column.pk &&
+						actual.hidden === 0
+					);
+				});
+			const pendingIndex = db
+				.prepare(`
+				SELECT tbl_name FROM main.sqlite_schema
+				WHERE name = 'pending_events' COLLATE NOCASE AND type = 'index'
+			`)
+				.get();
+
+			if (
+				!table ||
+				!matches ||
+				(pendingIndex && pendingIndex.tbl_name !== "events")
+			)
+				throw new Error("unexpected outbox schema");
 		} finally {
 			db.close();
 		}
@@ -36,12 +89,12 @@ function requireOutbox(path: string) {
 		);
 	}
 }
-requireOutbox(database);
 
 const profileFile =
 	process.env.LIATRIS_PROFILE ??
 	new URL("../examples/shop.toml", import.meta.url);
 const { profile } = compileProfile(await readFile(profileFile, "utf8"), "toml");
+requireOutbox(database);
 const store = openEventStore(database, profile);
 const outbox = {
 	pending: store.pending,

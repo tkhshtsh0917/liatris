@@ -62,6 +62,24 @@ test("the Kinesis worker refuses to create or initialize a database at startup",
 	} finally {
 		unchanged.close();
 	}
+
+	const reportPath = join(cwd, "report.sqlite");
+	const report = new DatabaseSync(reportPath);
+	try {
+		report.exec(`
+			CREATE TABLE events AS
+			SELECT 'sample' AS tenant, 'storefront' AS application, 'one' AS event_id,
+				'{}' AS envelope, 0 AS received_at, NULL AS forwarded_at;
+			CREATE INDEX pending_events ON events (received_at);
+		`);
+	} finally {
+		report.close();
+	}
+	const original = await readFile(reportPath);
+
+	env.LIATRIS_DB = reportPath;
+	assert.match(run(), /must point to an existing Liatris SQLite outbox/);
+	assert.deepEqual(await readFile(reportPath), original);
 });
 
 test("the worker reports committed quarantine even when the same batch must retry", {
@@ -74,10 +92,7 @@ test("the worker reports committed quarantine even when the same batch must retr
 		"toml",
 	);
 	const store = openEventStore(database, profile);
-	t.after(async () => {
-		store.close();
-		await rm(cwd, { recursive: true, force: true });
-	});
+	t.after(() => rm(cwd, { recursive: true, force: true }));
 	const valid: Envelope = {
 		event_id: crypto.randomUUID(),
 		profile_hash: sha256,
@@ -89,12 +104,28 @@ test("the worker reports committed quarantine even when the same batch must retr
 			session_id: crypto.randomUUID(),
 		},
 	};
-	await store.accept({
-		...valid,
-		event_id: crypto.randomUUID(),
-		payload: { ...valid.payload, metadata: { legacy_marker: true } },
-	});
-	await store.accept(valid);
+	try {
+		await store.accept({
+			...valid,
+			event_id: crypto.randomUUID(),
+			payload: { ...valid.payload, metadata: { legacy_marker: true } },
+		});
+		await store.accept(valid);
+	} finally {
+		store.close();
+	}
+
+	const db = new DatabaseSync(database);
+	t.after(() => db.close());
+	db.exec(`
+		DROP INDEX pending_events;
+		ALTER TABLE events DROP COLUMN quarantined_at;
+		CREATE INDEX pending_events ON events (tenant, application, received_at)
+			WHERE forwarded_at IS NULL;
+	`);
+	const isForwarded = db.prepare(
+		"SELECT forwarded_at FROM events WHERE event_id = ?",
+	);
 
 	const submissions: string[] = [];
 	const destination = createServer((request, response) => {
@@ -152,7 +183,11 @@ test("the worker reports committed quarantine even when the same batch must retr
 		warnings += chunk;
 	});
 	try {
-		for (let attempt = 0; store.pending(1).length; attempt++) {
+		for (
+			let attempt = 0;
+			isForwarded.get(valid.event_id)?.forwarded_at === null;
+			attempt++
+		) {
 			assert.equal(worker.exitCode, null, warnings);
 			assert.ok(
 				attempt < 100,
